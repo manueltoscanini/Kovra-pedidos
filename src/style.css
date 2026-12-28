@@ -64,6 +64,29 @@ small { color: var(--muted); font-size: .85rem; }
   animation: spin .7s linear infinite;
 }
 @keyframes spin { to { transform: rotate(360deg); } }
+.orders-list { display: grid; gap: 10px; }
+.order-card-link {
+  display: grid;
+  gap: 6px;
+  padding: 13px 14px;
+  border-radius: 12px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  transition: border-color .15s ease;
+}
+.order-card-link:hover, .order-card-link.current { border-color: var(--accent); }
+.order-status-pill {
+  font-size: .78rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #2e1f4d;
+  color: var(--ink);
+}
+.order-status-pill.ready { background: var(--accent); color: var(--bg); }
+.order-status-pill.delivered { background: #1d3324; color: var(--green); }
+.order-status-pill.rejected { background: #461b2a; color: #ffc0c7; }
+.order-card-code { font-size: .9rem; color: var(--accent); }
 .button-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .button-row > label { flex: 1 1 120px; }
 .primary, .secondary, .icon-button, .text-button {

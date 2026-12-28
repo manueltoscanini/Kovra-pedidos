@@ -1,8 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { api, ErrorText, groups, Header, money, Sheet, useAction, usePoll } from './shared.jsx';
+import { api, ErrorText, groups, Header, money, OrdersSheet, rememberOrder, savedOrders, Sheet, useAction, usePoll } from './shared.jsx';
 
 const cartKey = 'entrepista-cart';
-export const lastOrderKey = 'entrepista-last-order';
 
 function savedCart() {
   try {
@@ -30,7 +29,7 @@ export default function Shop({ menu, setMenu }) {
   const subtotal = chosen.reduce((sum, product) => sum + cart[product.id] * product.price, 0);
   const alcohol = chosen.some(product => product.alcohol);
   const unavailable = chosen.some(product => !product.available);
-  const lastOrder = localStorage.getItem(lastOrderKey);
+  const myOrders = savedOrders();
 
   function quantity(id, value) {
     const next = { ...cart };
@@ -55,7 +54,7 @@ export default function Shop({ menu, setMenu }) {
         requestId: requestId.current, adult, sector: sector.id,
         items: chosen.map(product => ({ id: product.id, quantity: cart[product.id] })),
       });
-      localStorage.setItem(lastOrderKey, created.token);
+      rememberOrder(created.token);
       localStorage.removeItem(cartKey);
       if (menu.handy) {
         const payment = await api('/crear-pago', {
@@ -75,7 +74,9 @@ export default function Shop({ menu, setMenu }) {
 
   return <>
     <Header venue={menu.venue}>
-      {lastOrder && <a className="subtle-link" href={'/pedido/' + lastOrder}>Mi pedido</a>}
+      {myOrders.length > 0 && <button type="button" className="secondary head-button" onClick={() => setSheet('orders')}>
+        Mis pedidos{myOrders.length > 1 ? ` (${myOrders.length})` : ''}
+      </button>}
     </Header>
     <main className="wrap shop">
       <section className="hero" aria-labelledby="hero-title">
@@ -124,6 +125,7 @@ export default function Shop({ menu, setMenu }) {
         <span><b>{count}</b> Ver pedido</span><strong>{money(subtotal)}</strong>
       </button>
     </div>}
+    {sheet === 'orders' && <OrdersSheet onClose={() => setSheet('')} />}
     {sheet === 'cart' && <Sheet title="Tu pedido" onClose={() => setSheet('')}>
       <form className="stack" onSubmit={order}>
         <ul className="cart-list">

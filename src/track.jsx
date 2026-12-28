@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { api, ErrorText, Header, money, orderNumber, useAction, usePoll } from './shared.jsx';
+import React, { useEffect, useState } from 'react';
+import { api, ErrorText, Header, money, orderNumber, OrdersSheet, rememberOrder, savedOrders, useAction, usePoll } from './shared.jsx';
 
 const statuses = {
   pending: ['Completá el pago', 'Cuando se apruebe, la barra recibe tu pedido.'],
@@ -59,8 +59,11 @@ function Alerts({ order, menu, path, onOrder }) {
 export default function Track({ token, menu }) {
   const [order, setOrder] = useState(null);
   const [loadError, setLoadError] = useState('');
+  const [showOrders, setShowOrders] = useState(false);
   const action = useAction();
   const path = '/orders/' + encodeURIComponent(token);
+  useEffect(() => { rememberOrder(token); }, [token]);
+  const myOrdersCount = savedOrders().length;
   usePoll(path, value => { setOrder(value); setLoadError(''); }, error => setLoadError(
     error.status === 404 ? 'No encontramos ese pedido.' : 'Se perdió la conexión. Volvemos a intentar.',
   ));
@@ -76,7 +79,13 @@ export default function Track({ token, menu }) {
   if (order?.received) { title = '¡Que disfrutes!'; detail = 'Confirmaste que recibiste tu pedido.'; }
 
   return <>
-    <Header venue={menu.venue}><a className="subtle-link" href="/">Volver a la carta</a></Header>
+    <Header venue={menu.venue}>
+      <button type="button" className="secondary head-button" onClick={() => setShowOrders(true)}>
+        Mis pedidos{myOrdersCount > 1 ? ` (${myOrdersCount})` : ''}
+      </button>
+      <a className="subtle-link" href="/">Carta</a>
+    </Header>
+    {showOrders && <OrdersSheet currentToken={token} onClose={() => setShowOrders(false)} />}
     <main className="wrap narrow page">
       <ErrorText>{loadError}</ErrorText>
       <section className={'panel tracking' + (order?.status === 'ready' ? ' ready-panel' : '')} aria-labelledby="tracking-title">

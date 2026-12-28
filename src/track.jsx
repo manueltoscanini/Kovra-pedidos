@@ -97,11 +97,6 @@ export default function Track({ token, menu }) {
       {order && ['pending', 'rejected'].includes(order.status) && <section className="panel stack">
         <h2>Pago</h2>
         {menu.handy && order.provider !== 'demo' && <>
-          {menu.handyDemo && <aside className="demo-notice" aria-label="Datos de prueba Handy">
-            <strong>Modo Demo · Tarjeta de prueba Handy</strong>
-            <small>Cabal: <code>5896572099999991</code> · Vto: <code>03/80</code> · CVV: <code>450</code></small>
-            <small>Resto de los datos: cualquier valor ficticio.</small>
-          </aside>}
           <button className="primary" disabled={action.busy} onClick={() => action.run(async () => {
             const data = await api(path + '/pay-handy', {});
             window.location.href = data.paymentUrl;

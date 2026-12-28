@@ -26,16 +26,13 @@ function Ticket({ order, onChange, sector }) {
     {order.status === 'ready' && <form className="stack" onSubmit={event => {
       event.preventDefault();
       const fields = new FormData(event.currentTarget);
-      submit('deliver', { code: fields.get('code'), ageVerified: fields.has('ageVerified') });
+      submit('deliver', { code: fields.get('code') });
     }}>
       <label>Código de retiro<input name="code" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} required /></label>
-      {order.alcohol && <label className="check"><input name="ageVerified" type="checkbox" required />Mayoría de edad verificada</label>}
       <button className="secondary" disabled={action.busy}>Registrar entrega</button>
     </form>}
     {order.status === 'review' && <p className="muted">Revisá el pago en la pasarela y resolvé con el cliente en barra.</p>}
-    {order.status === 'delivered' && <small className={order.received ? 'savings' : 'muted'}>
-      {order.received ? 'Recepción confirmada' : 'Recepción sin confirmar'}
-    </small>}
+    {order.status === 'delivered' && <small className="savings">Entregado</small>}
   </article>;
 }
 

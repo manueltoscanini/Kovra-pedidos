@@ -12,45 +12,6 @@ function savedCart() {
   }
 }
 
-function AccountForm({ menu, onEmail, onBack }) {
-  const [mode, setMode] = useState('register');
-  const action = useAction();
-  function submit(event) {
-    event.preventDefault();
-    const fields = Object.fromEntries(new FormData(event.currentTarget));
-    action.run(async () => {
-      const data = await api('/account/' + mode, fields);
-      onEmail(data.email);
-    });
-  }
-
-  if (menu.email) return <div className="stack">
-    <p className="muted">Tu cuenta tiene un 5 % de descuento.</p>
-    <strong>{menu.email}</strong>
-    <ErrorText>{action.error}</ErrorText>
-    <button className="secondary" onClick={() => action.run(async () => {
-      await api('/account/logout', {});
-      onEmail(null);
-    })}>Cerrar sesión</button>
-  </div>;
-
-  return <div className="stack">
-    <p className="muted">Ahorrá 5 % en tus pedidos cuando entrás con tu cuenta.</p>
-    <form onSubmit={submit} className="stack">
-      <label>Correo electrónico<input autoComplete="email" name="email" type="email" required /></label>
-      <label>Contraseña<input autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-        name="password" type="password" required minLength={10} maxLength={128} /></label>
-      <ErrorText>{action.error}</ErrorText>
-      <button className="primary" disabled={action.busy}>{mode === 'register' ? 'Crear cuenta y ahorrar 5 %' : 'Iniciar sesión'}</button>
-    </form>
-    <button className="text-button" onClick={() => {
-      action.setError('');
-      setMode(mode === 'register' ? 'login' : 'register');
-    }}>{mode === 'register' ? 'Ya tengo cuenta' : 'Crear una cuenta'}</button>
-    {onBack && <button className="secondary" onClick={onBack}>Seguir como invitado</button>}
-  </div>;
-}
-
 export default function Shop({ menu, setMenu }) {
   const [cart, setCart] = useState(savedCart);
   const [filter, setFilter] = useState('Todo');
@@ -67,7 +28,6 @@ export default function Shop({ menu, setMenu }) {
   const visible = products.filter(product => filter === 'Todo' || product.category === filter);
   const count = chosen.reduce((sum, product) => sum + cart[product.id], 0);
   const subtotal = chosen.reduce((sum, product) => sum + cart[product.id] * product.price, 0);
-  const discount = menu.email ? Math.round(subtotal * .05) : 0;
   const alcohol = chosen.some(product => product.alcohol);
   const unavailable = chosen.some(product => !product.available);
   const lastOrder = localStorage.getItem(lastOrderKey);
@@ -104,7 +64,6 @@ export default function Shop({ menu, setMenu }) {
   return <>
     <Header venue={menu.venue}>
       {lastOrder && <a className="subtle-link" href={'/pedido/' + lastOrder}>Mi pedido</a>}
-      <button className="secondary head-button" onClick={() => openAccount(false)}>{menu.email ? 'Mi cuenta' : 'Mi cuenta · −5 %'}</button>
     </Header>
     <main className="wrap shop">
       <section className="hero" aria-labelledby="hero-title">
@@ -150,16 +109,9 @@ export default function Shop({ menu, setMenu }) {
     </main>
     {count > 0 && <div className="dock">
       <button className="primary cart-button" onClick={() => setSheet('cart')}>
-        <span><b>{count}</b> Ver pedido</span><strong>{money(subtotal - discount)}</strong>
+        <span><b>{count}</b> Ver pedido</span><strong>{money(subtotal)}</strong>
       </button>
     </div>}
-    {sheet === 'account' && <Sheet title="Mi cuenta" onClose={() => setSheet(returnToCart ? 'cart' : '')}>
-      <AccountForm menu={menu} onBack={returnToCart ? () => setSheet('cart') : null} onEmail={email => {
-        requestId.current = null;
-        setMenu(current => ({ ...current, email }));
-        setSheet(returnToCart ? 'cart' : '');
-      }} />
-    </Sheet>}
     {sheet === 'cart' && <Sheet title="Tu pedido" onClose={() => setSheet('')}>
       <form className="stack" onSubmit={order}>
         <ul className="cart-list">
@@ -176,12 +128,7 @@ export default function Shop({ menu, setMenu }) {
         </ul>
         {chosen.length === 0 && <p className="muted">Tu carrito está vacío.</p>}
         {count > 0 && <>
-          {!menu.email && <div className="offer">
-            <div><strong>5 % menos con tu cuenta</strong><small>También podés seguir como invitado.</small></div>
-            <button type="button" className="text-button" onClick={() => openAccount(true)}>Mi cuenta →</button>
-          </div>}
-          {discount > 0 && <div className="total-row savings"><span>Descuento de cuenta</span><span>−{money(discount)}</span></div>}
-          <div className="total-row"><strong>Total</strong><strong>{money(subtotal - discount)}</strong></div>
+          <div className="total-row"><strong>Total</strong><strong>{money(subtotal)}</strong></div>
           {alcohol && <label className="check"><input type="checkbox" checked={adult} required onChange={event => setAdult(event.target.checked)} />
             Confirmo que tengo 18 años o más.</label>}
           {!menu.accepting && <p className="muted">La barra pausó los pedidos.</p>}

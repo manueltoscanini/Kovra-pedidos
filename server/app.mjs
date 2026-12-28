@@ -68,6 +68,7 @@ export async function createApp({ dbPath = 'data/entrepista.sqlite', env = proce
   const store = database ?? sqliteStore(dbPath);
   await store.recoverNotifications(Date.now() - 60000);
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.locals.store = store;
   app.use(express.json({ limit: '24kb' }));
@@ -454,7 +455,6 @@ export async function createApp({ dbPath = 'data/entrepista.sqlite', env = proce
     if (order.status !== from) fail(409, 'El pedido cambió de estado. Actualizá la barra.');
     if (action === 'deliver') {
       if (!equal(req.body.code, order.code)) fail(400, 'El código de retiro no coincide.');
-      if (summary(order).alcohol && req.body.ageVerified !== true) fail(400, 'Verificá la mayoría de edad antes de entregar.');
     }
     const filter = { id: order.id, status: from };
     let changed;

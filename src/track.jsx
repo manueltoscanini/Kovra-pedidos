@@ -7,7 +7,7 @@ const statuses = {
   paid: ['Pedido recibido', 'La barra ya tiene tu pedido.'],
   preparing: ['En preparación', 'Te avisamos acá cuando esté listo.'],
   ready: ['Tu pedido está listo', 'Mostrá este código cuando llegues a la barra.'],
-  delivered: ['Pedido entregado', 'Confirmá si recibiste tu pedido.'],
+  delivered: ['Pedido entregado', '¡Que disfrutes!'],
   review: ['La barra está revisando tu pedido', 'Acercate a la barra con el número de pedido para resolverlo.'],
 };
 
@@ -86,8 +86,6 @@ export default function Track({ token, menu }) {
           <span>{order.pickup || menu.pickup}</span>
           <strong aria-label={'Código ' + order.code.split('').join(' ')}>{order.code.split('').join(' ')}</strong>
         </div>}
-        {order?.status === 'delivered' && !order.received && <button className="primary" disabled={action.busy}
-          onClick={() => action.run(async () => setOrder(await api(path + '/received', {})))}>Recibí mi pedido</button>}
         {order && <ErrorText>{action.error}</ErrorText>}
       </section>
       {order && ['pending', 'rejected'].includes(order.status) && <section className="panel stack">

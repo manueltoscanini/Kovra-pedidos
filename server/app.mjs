@@ -1,6 +1,6 @@
 import express from 'express';
 import qr from 'qrcode-generator';
-import { randomBytes, randomInt, scrypt } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID, scrypt } from 'node:crypto';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -8,6 +8,7 @@ import { sqliteStore } from './sqlite.mjs';
 import { availableCatalog, categories, sectors } from './catalog.mjs';
 import { nightAt, nightBounds, nightReport } from './night.mjs';
 import { equal, phoneNumber, requestJSON, verifyMercadoPago } from './integrations.mjs';
+import { buildHandyPayload, createHandyPayment, getHandyConfig } from './handy.mjs';
 
 const derive = promisify(scrypt);
 const cookies = ['ep_account', 'ep_staff', 'ep_owner'];
@@ -49,6 +50,7 @@ export async function createApp({ dbPath = 'data/entrepista.sqlite', env = proce
   const whatsapp = Boolean(env.WHATSAPP_TOKEN && /^\d+$/.test(env.WHATSAPP_PHONE_ID || '') &&
     env.WHATSAPP_TEMPLATE && /^v\d+\.\d+$/.test(env.WHATSAPP_GRAPH_VERSION || ''));
   const payments = Boolean(env.MP_ACCESS_TOKEN && env.MP_WEBHOOK_SECRET);
+  const handy = getHandyConfig(env, { demo, base, venue: env.VENUE_NAME || 'KOVRA' });
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname) &&
     (!env.HOST || ['localhost', '127.0.0.1', '::1'].includes(env.HOST));
   const pickup = env.PICKUP_NAME || 'Barra principal';
@@ -57,8 +59,8 @@ export async function createApp({ dbPath = 'data/entrepista.sqlite', env = proce
   if ((!local || !demo) && (!env.STAFF_PASSWORD || env.STAFF_PASSWORD.length < 12 || env.STAFF_PASSWORD === demoPassword)) {
     throw new Error('Configurá una clave de barra propia de 12 caracteres como mínimo.');
   }
-  if (!demo && (!payments || base.protocol !== 'https:')) {
-    throw new Error('Para desactivar la demo configurá PUBLIC_URL con HTTPS y las credenciales de Mercado Pago.');
+  if (!demo && ((!payments && !handy.enabled) || base.protocol !== 'https:')) {
+    throw new Error('Para desactivar la demo configurá PUBLIC_URL con HTTPS y una pasarela de pago (Handy o Mercado Pago).');
   }
   if (ownerPassword && (ownerPassword.length < 12 || ownerPassword === staffPassword ||
     (!local && ownerPassword === demoOwnerPassword))) {
@@ -79,7 +81,7 @@ export async function createApp({ dbPath = 'data/entrepista.sqlite', env = proce
       'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self'; frame-ancestors 'none'; form-action 'self'; base-uri 'none'",
     });
     if (req.path.startsWith('/api/')) res.set('Cache-Control', 'no-store');
-    if (req.method === 'POST' && !req.path.startsWith('/api/hooks/')) {
+    if (req.method === 'POST' && !req.path.startsWith('/api/hooks/') && req.path !== '/webhook-handy') {
       const origin = req.get('origin');
       const localOrigin = req.protocol + '://' + req.get('host');
       if (!req.is('application/json') || (origin && origin !== base.origin && origin !== localOrigin)) {
@@ -188,7 +190,7 @@ export async function createApp({ dbPath = 'data/entrepista.sqlite', env = proce
       liveCatalog(), session(req), session(req, 1), session(req, 2),
     ]);
     res.json({
-      ...catalog, demo, payments, telegram, whatsapp,
+      ...catalog, demo, payments, handy: handy.enabled, handyDemo: handy.demoMode, telegram, whatsapp,
       email: account?.email ?? null, staff: Boolean(staff), owner: Boolean(ownerPassword && owner),
       ownerEnabled: Boolean(ownerPassword), venue: env.VENUE_NAME || 'KOVRA', pickup, sectors,
     });
@@ -351,6 +353,138 @@ export async function createApp({ dbPath = 'data/entrepista.sqlite', env = proce
     await store.updateOrder({ id: order.id }, { external_id: remote.id, checkout_url: remote.checkout_url });
     res.json({ url: remote.checkout_url });
   });
+
+  async function startHandyCheckout(order) {
+    if (!handy.enabled) fail(503, 'Handy todavía no está configurado.');
+    if (!['pending', 'rejected'].includes(order.status) || order.provider === 'demo') {
+      fail(409, 'El pago de este pedido ya se resolvió.');
+    }
+    if (order.status === 'pending' && order.provider === 'handy' && order.checkout_url) {
+      return { paymentUrl: order.checkout_url, url: order.checkout_url, transactionExternalId: order.external_id };
+    }
+    if (!await store.accepting()) fail(409, 'La barra pausó los pedidos.');
+    const transactionExternalId = randomUUID();
+    const siteUrl = new URL('/pedido/' + order.token + '?retorno=handy', base).href;
+    const callbackUrl = new URL('/webhook-handy', base).href;
+    const payload = buildHandyPayload({
+      items: order.items.map(item => ({
+        name: item.name,
+        quantity: item.quantity,
+        amount: item.price / 100,
+      })),
+      totalAmount: order.total / 100,
+      invoiceNumber: order.id,
+      transactionExternalId,
+      siteUrl,
+      callbackUrl,
+      commerceName: handy.commerceName,
+      linkImageUrl: handy.linkImageUrl,
+    });
+    let result;
+    try {
+      result = await createHandyPayment(provider, handy, payload);
+    } catch (error) {
+      console.error('[Handy] Error creando pago:', error.message);
+      fail(502, 'Handy no respondió. Volvé a intentar en unos segundos.');
+    }
+    await store.updateOrder({ id: order.id }, {
+      status: 'pending',
+      provider: 'handy',
+      external_id: result.transactionExternalId,
+      checkout_url: result.url,
+    });
+    return { paymentUrl: result.url, url: result.url, transactionExternalId: result.transactionExternalId };
+  }
+
+  app.post('/api/orders/:token/pay-handy', limit('pay', 25), async (req, res) => {
+    const order = await getOrder(req.params.token);
+    res.json(await startHandyCheckout(order));
+  });
+
+  async function handleCreatePayment(req, res) {
+    const { orderToken, items } = req.body ?? {};
+    if (typeof orderToken === 'string' && orderToken) {
+      const order = await getOrder(orderToken);
+      return res.json(await startHandyCheckout(order));
+    }
+    if (!handy.enabled) fail(503, 'Handy todavía no está configurado.');
+    if (!Array.isArray(items) || items.length < 1 || items.length > 20) fail(400, 'Revisá los productos del carrito.');
+    const normalized = items.map(item => {
+      const name = String(item?.nombre ?? item?.name ?? '').trim();
+      const quantity = Number(item?.cantidad ?? item?.quantity);
+      const amount = Number(item?.precio ?? item?.price ?? item?.amount);
+      if (!name || !Number.isInteger(quantity) || quantity < 1 || quantity > 12 || !Number.isFinite(amount) || amount <= 0) {
+        fail(400, 'Revisá los datos de los productos.');
+      }
+      return { name, quantity, amount };
+    });
+    const totalAmount = normalized.reduce((sum, item) => sum + item.amount * item.quantity, 0);
+    const transactionExternalId = randomUUID();
+    const payload = buildHandyPayload({
+      items: normalized,
+      totalAmount,
+      invoiceNumber: Math.floor(Date.now() / 1000) % 100000000,
+      transactionExternalId,
+      siteUrl: new URL('/?retorno=handy', base).href,
+      callbackUrl: new URL('/webhook-handy', base).href,
+      commerceName: handy.commerceName,
+      linkImageUrl: handy.linkImageUrl,
+    });
+    let result;
+    try {
+      result = await createHandyPayment(provider, handy, payload);
+    } catch (error) {
+      console.error('[Handy] Error creando pago:', error.message);
+      fail(502, 'Handy no respondió. Volvé a intentar en unos segundos.');
+    }
+    res.json({ paymentUrl: result.url, url: result.url, transactionExternalId: result.transactionExternalId });
+  }
+
+  app.post('/crear-pago', limit('pay', 25), handleCreatePayment);
+  app.post('/api/crear-pago', limit('pay', 25), handleCreatePayment);
+
+  async function handleHandyWebhook(req, res) {
+    const body = req.body ?? {};
+    const transactionExternalId = body.TransactionExternalId ?? body.transactionExternalId ?? null;
+    const status = body.PurchaseData?.Status;
+    const totalAmount = body.PurchaseData?.TotalAmount;
+    const issuerName = body.InstrumentData?.IssuerName ?? 'desconocido';
+
+    console.log('[Handy Webhook] Evento recibido:', JSON.stringify({
+      TransactionExternalId: transactionExternalId,
+      Status: status,
+      TotalAmount: totalAmount,
+      IssuerName: issuerName,
+    }));
+
+    if (transactionExternalId) {
+      const order = await store.order({ external_id: String(transactionExternalId), provider: 'handy' });
+      if (status === 1) {
+        // TODO: 1. Validación de idempotencia (no procesar dos veces el mismo TransactionExternalId).
+        // TODO: 2. Generación del QR de retiro en barra.
+        // TODO: 3. Emisión automática de e-Ticket (tipo 101) vía API de Facturando.
+        // TODO: 4. Envío de email al cliente con QR + PDF del e-Ticket.
+        if (order && ['pending', 'rejected'].includes(order.status)) {
+          const nextStatus = !await store.accepting() ? 'review' : 'paid';
+          await store.updateOrder(
+            { id: order.id, status: { $in: ['pending', 'rejected'] }, reversed_at: null },
+            { status: nextStatus, paid_at: Date.now() },
+          );
+        }
+      } else if (status === 2) {
+        if (order && order.status === 'pending') {
+          await store.updateOrder({ id: order.id, status: 'pending' }, { status: 'rejected' });
+        }
+      } else if (status === 0 || status === 3) {
+        console.log(`[Handy Webhook] Orden ${transactionExternalId} en estado ${status === 0 ? 'iniciado' : 'pendiente (ej. Redpagos)'}.`);
+      }
+    }
+
+    res.status(200).json({ received: true });
+  }
+
+  app.post('/webhook-handy', handleHandyWebhook);
+  app.post('/api/hooks/handy', handleHandyWebhook);
 
   app.post('/api/hooks/mercadopago', async (req, res) => {
     const id = req.query['data.id'];

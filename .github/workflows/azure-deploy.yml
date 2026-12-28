@@ -44,4 +44,6 @@ jobs:
           az containerapp update \
             --name kovra-pedidos \
             --resource-group webs-manu-rg \
-            --image ghcr.io/${{ github.repository_owner }}/kovra-pedidos:${{ github.sha }}
+            --image ghcr.io/${{ github.repository_owner }}/kovra-pedidos:${{ github.sha }} \
+            --command "node" \
+            --args "server/index.mjs"

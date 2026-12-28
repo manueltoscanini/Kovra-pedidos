@@ -65,8 +65,14 @@ export default function Track({ token, menu }) {
     error.status === 404 ? 'No encontramos ese pedido.' : 'Se perdió la conexión. Volvemos a intentar.',
   ));
 
+  const returnedFromHandy = typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('retorno') === 'handy';
   let title = order ? statuses[order.status][0] : 'Buscando tu pedido…';
   let detail = order ? statuses[order.status][1] : '';
+  if (returnedFromHandy && order?.status === 'pending') {
+    title = 'Volviste de Handy';
+    detail = 'Estamos esperando la confirmación de tu pago. Esta pantalla se actualiza sola.';
+  }
   if (order?.received) { title = '¡Que disfrutes!'; detail = 'Confirmaste que recibiste tu pedido.'; }
 
   return <>
@@ -90,10 +96,23 @@ export default function Track({ token, menu }) {
       </section>
       {order && ['pending', 'rejected'].includes(order.status) && <section className="panel stack">
         <h2>Pago</h2>
+        {menu.handy && order.provider !== 'demo' && <>
+          {menu.handyDemo && <aside className="demo-notice" aria-label="Datos de prueba Handy">
+            <strong>Modo Demo · Tarjeta de prueba Handy</strong>
+            <small>Cabal: <code>5896572099999991</code> · Vto: <code>03/80</code> · CVV: <code>450</code></small>
+            <small>Resto de los datos: cualquier valor ficticio.</small>
+          </aside>}
+          <button className="primary" disabled={action.busy} onClick={() => action.run(async () => {
+            const data = await api(path + '/pay-handy', {});
+            window.location.href = data.paymentUrl;
+          })}>
+            {action.busy ? <><span className="spinner" aria-hidden="true" />Generando link de pago…</> : 'Pagar con Handy ↗'}
+          </button>
+        </>}
         {menu.demo && order.provider !== 'mercadopago' && <>
-          <p className="muted">Modo demo. Podés probar ambos resultados sin pagar.</p>
+          <p className="muted">Modo demo. También podés simular el resultado sin pasar por la pasarela.</p>
           <div className="button-row">
-            <button className="primary" disabled={action.busy}
+            <button className={menu.handy ? 'secondary' : 'primary'} disabled={action.busy}
               onClick={() => action.run(async () => setOrder(await api(path + '/demo', { approved: true })))}>Simular pago aprobado</button>
             <button className="secondary" disabled={action.busy || order.status === 'rejected'}
               onClick={() => action.run(async () => setOrder(await api(path + '/demo', { approved: false })))}>Simular rechazo</button>

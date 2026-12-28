@@ -44,6 +44,26 @@ small { color: var(--muted); font-size: .85rem; }
 .savings { color: var(--green); }
 .error { color: #ffc0c7; font-size: .94rem; }
 .stack { display: grid; gap: 15px; }
+.demo-notice {
+  display: grid;
+  gap: 4px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: var(--raised);
+  border: 1px solid #4d3773;
+  font-size: .86rem;
+}
+.demo-notice strong { color: var(--accent); font-size: .84rem; }
+.demo-notice code { font-family: ui-monospace, SFMono-Regular, monospace; color: var(--ink); }
+.spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 .button-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 .button-row > label { flex: 1 1 120px; }
 .primary, .secondary, .icon-button, .text-button {

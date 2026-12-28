@@ -57,6 +57,18 @@ export default function Shop({ menu, setMenu }) {
       });
       localStorage.setItem(lastOrderKey, created.token);
       localStorage.removeItem(cartKey);
+      if (menu.handy) {
+        const payment = await api('/crear-pago', {
+          orderToken: created.token,
+          items: chosen.map(product => ({
+            nombre: product.name,
+            cantidad: cart[product.id],
+            precio: product.price / 100,
+          })),
+        });
+        window.location.href = payment.paymentUrl;
+        return;
+      }
       window.location.assign('/pedido/' + created.token);
     });
   }
@@ -133,9 +145,16 @@ export default function Shop({ menu, setMenu }) {
             Confirmo que tengo 18 años o más.</label>}
           {!menu.accepting && <p className="muted">La barra pausó los pedidos.</p>}
           {unavailable && <p className="error" role="status">Quitá los productos agotados para seguir.</p>}
+          {menu.handy && menu.handyDemo && <aside className="demo-notice" aria-label="Datos de prueba Handy">
+            <strong>Modo Demo · Tarjeta de prueba Handy</strong>
+            <small>Cabal: <code>5896572099999991</code> · Vto: <code>03/80</code> · CVV: <code>450</code></small>
+            <small>Resto de los datos: cualquier valor ficticio.</small>
+          </aside>}
           <ErrorText>{action.error}</ErrorText>
           <button className="primary" disabled={action.busy || !menu.accepting || unavailable}>
-            {action.busy ? 'Guardando pedido…' : menu.email ? 'Continuar al pago' : 'Continuar como invitado'}
+            {action.busy
+              ? <><span className="spinner" aria-hidden="true" />{menu.handy ? 'Generando link de pago…' : 'Guardando pedido…'}</>
+              : menu.handy ? 'Pagar con Handy' : 'Continuar al pago'}
           </button>
         </>}
       </form>
